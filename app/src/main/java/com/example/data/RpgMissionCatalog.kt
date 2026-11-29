@@ -172,8 +172,23 @@ object RpgMissionCatalog {
             puzzleChallenge = PuzzleType.VINE_WEAVER
         ),
         CommunityMission(
-            id = "mission_glade_sanctum",
+            id = "mission_hollow_relay",
             orderIndex = 1,
+            title = "Restore the Moss Hollow Canopy Bridge",
+            communityProject = "Moss Hollow Lantern Relay",
+            communityBenefit = "Connects Moss Hollow to the eastern canopy and opens a safe crossing.",
+            summary = "Restore the lantern relay and reopen the raised canopy bridge.",
+            communityActionLabel = "Relight the Canopy Relay",
+            communityActionOutcome = "The relay lanterns blaze to life, and the Moss Hollow bridge lowers into place!",
+            recommendedLevel = 1,
+            prosperityReward = 20,
+            requiredProsperity = 20,
+            opponent = opponentById("mossback_sproutling"),
+            puzzleChallenge = PuzzleType.MUSHROOM_MELODY
+        ),
+        CommunityMission(
+            id = "mission_glade_sanctum",
+            orderIndex = 2,
             title = "Bless the Sunlight Mirror Glade",
             communityProject = "Solar Beacon & Clinic",
             communityBenefit = "Brings radiant healing light to Solari families (+20% Prosperity).",
@@ -188,7 +203,7 @@ object RpgMissionCatalog {
         ),
         CommunityMission(
             id = "mission_aqueduct_gate",
-            orderIndex = 2,
+            orderIndex = 3,
             title = "Clear the Sunken Aqueducts",
             communityProject = "Pure Canopy Cisterns",
             communityBenefit = "Restores fresh waterfall irrigation to every Solari terrace (+20% Prosperity).",
@@ -203,7 +218,7 @@ object RpgMissionCatalog {
         ),
         CommunityMission(
             id = "mission_orchard_grove",
-            orderIndex = 3,
+            orderIndex = 4,
             title = "Plant the Moonflower Orchard",
             communityProject = "Night-Bloom Food & Nectar Grove",
             communityBenefit = "Provides year-round glowberries and nectar for every allied race (+20% Prosperity).",
@@ -218,7 +233,7 @@ object RpgMissionCatalog {
         ),
         CommunityMission(
             id = "mission_weather_spires",
-            orderIndex = 4,
+            orderIndex = 5,
             title = "Raise the Sky-Bell Weather Tower",
             communityProject = "Storm-Shield Observatory",
             communityBenefit = "Shields the united canopy from tempests (+20% Prosperity).",
@@ -233,7 +248,7 @@ object RpgMissionCatalog {
         ),
         CommunityMission(
             id = "mission_final_crown",
-            orderIndex = 5,
+            orderIndex = 6,
             title = "Awaken the United Canopy Crown",
             communityProject = "Grand Heartwood Citadel",
             communityBenefit = "Unites all races & beats the Shadowroot threat to restore eternal peace!",

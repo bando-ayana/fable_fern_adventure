@@ -14,6 +14,7 @@ enum class WorldTile {
     WATER,
     CLIFF_TREE,
     SUN_BRIDGE_SITE,
+    MOSS_BRIDGE_SITE,
     EAST_BRIDGE_SITE,
     AQUEDUCT_CHANNEL,
     SHRINE_STONE
@@ -142,7 +143,7 @@ data class RpgWorldState(
 
 object RpgWorldEngine {
     const val MAP_WIDTH = 28
-    const val MAP_HEIGHT = 22
+    const val MAP_HEIGHT = 24
     const val HERO_SPEED = 4.35f
     const val HERO_COLLISION_RADIUS = 0.28f
     const val CREATURE_AGGRO_RADIUS = 2.5f
@@ -207,6 +208,15 @@ object RpgWorldEngine {
             y = 3.5f
         ),
         WorldInteractable(
+            id = "landmark_moss_bridge",
+            title = "Moss Hollow Canopy Bridge",
+            actionVerb = "Restore Canopy Bridge",
+            kind = InteractableKind.COMMUNITY_LANDMARK,
+            x = 15.5f,
+            y = 8.5f,
+            targetId = "mission_hollow_relay"
+        ),
+        WorldInteractable(
             id = "lantern_hollow_east",
             title = "Canopy Relay Lantern",
             actionVerb = "Light Lantern",
@@ -249,7 +259,7 @@ object RpgWorldEngine {
             y = 6.5f,
             targetId = "moss_hollow"
         ),
-//TODO determine how to lower sun bridges so mission can proceed
+
         // Lower Sun-Bridges & Dew Lagoon (North Pier Winch + South-West)
         WorldInteractable(
             id = "landmark_sunbridge",
@@ -329,8 +339,8 @@ object RpgWorldEngine {
             title = "Sunken Aqueduct Valves",
             actionVerb = "Restore Aqueduct & East Span",
             kind = InteractableKind.COMMUNITY_LANDMARK,
-            x = 14.5f,
-            y = 17.5f,
+            x = 8.5f,
+            y = 18.5f,
             targetId = "mission_aqueduct_gate"
         ),
         WorldInteractable(
@@ -724,10 +734,14 @@ object RpgWorldEngine {
     fun isEastBridgeLowered(completedMissions: Set<String>): Boolean =
         "mission_aqueduct_gate" in completedMissions || "work_mission_aqueduct_gate" in completedMissions
 
+    fun isMossBridgeLowered(completedMissions: Set<String>): Boolean =
+        "mission_hollow_relay" in completedMissions || "work_mission_hollow_relay" in completedMissions
+
     fun isWalkableTile(tile: WorldTile, completedMissions: Set<String> = emptySet()): Boolean = when (tile) {
         WorldTile.CLIFF_TREE, WorldTile.WATER -> false
         WorldTile.SUN_BRIDGE_SITE -> isSunBridgeLowered(completedMissions)
         WorldTile.EAST_BRIDGE_SITE -> isEastBridgeLowered(completedMissions)
+        WorldTile.MOSS_BRIDGE_SITE -> isMossBridgeLowered(completedMissions)
         WorldTile.GRASS,
         WorldTile.MOSS_PATH,
         WorldTile.SOLAR_WALKWAY,
@@ -954,6 +968,9 @@ object RpgWorldEngine {
                     WorldTile.EAST_BRIDGE_SITE -> if (!isEastBridgeLowered(completedMissions)) {
                         return "East Sun-Bridge is raised! Complete Sunken Aqueducts to lower the eastern crossing."
                     }
+                    WorldTile.MOSS_BRIDGE_SITE -> if (!isMossBridgeLowered(completedMissions)) {
+                        return "Moss Hollow bridge is raised! Complete the Moss Hollow Canopy Bridge mission to cross east."
+                    }
                     else -> Unit
                 }
             }
@@ -1002,7 +1019,7 @@ object RpgWorldEngine {
             val unlocked = mission == null || mission.isWildPatrol || communityProsperity >= mission.requiredProsperity
             val cleared = bestEnemy.missionId != null && bestEnemy.missionId in completedMissions
             val verb = when {
-                !unlocked -> "Inspect (${mission?.requiredProsperity}% Town)"
+                !unlocked -> "Inspect (${mission.requiredProsperity}% Town)"
                 cleared -> "Rematch ${bestEnemy.name}"
                 else -> "Battle ${bestEnemy.name}"
             }
@@ -1096,23 +1113,34 @@ object RpgWorldEngine {
             "TWWWWWWWWWTGGGGGGGG~GGGGGGGT", // 3
             "TWWWWWWWWWPPGGGGGGG~GGGGGGGT", // 4
             "TWWWWWWWWWGGGGGGGGG~GGGGGGGT", // 5
-            "TWWWWWWWWWGGGGGGGGGEGGGGGGGT", // 6  (East Bridge North at x=19)
-            "TWWWWWWWWWPPGGGGGGGEGGGGGGGT", // 7  (East Bridge North at x=19)
-            "TGGGPPPGGGTTGGGGGGG~GGGGPPGT", // 8
-            "TTTTPPPTTTTTTTTTTTT~TTTTPPGT", // 9  (Sun-Bridge North Pier at x=4..6)
-            "~~~~BB~~~~~~~~~~~~~~GGGGPPGT", // 10 (River chasm + Sun-Bridge at x=4..5)
-            "~~~~BB~~~~~GGGGGGGGTGGGGGGGT", // 11 (Sun-Bridge at x=4..5; Mirror Glade north grass)
-            "TTTTBBTTTTTGGGGGGGG~GGGGGGGT", // 12 (Sun-Bridge south landing into Dew Lagoon)
-            "TGGGGPPPPGGGGGGSSSSEGGGGGGGT", // 13 (East Bridge South at x=19)
-            "TGGGGGGGGGGGGGGSSSSEPPGGGGGT", // 14 (East Bridge South at x=19)
-            "TGGGGGGGGGGGTTAAAAA~GGGGGGGT", // 15 (Aqueduct channel)
-            "TGGGGGGGGGGGPPAAAAA~GGGGGGGT", // 16
-            "TGGGGGGGGGGGGGGGGGG~GGSSSSGT", // 17 (Heartwood Shrine stone)
-            "TGGGGGGGGGGGGGGGGGG~GGSSSSGT", // 18
-            "TGGGGGGGGGGGGGPPGGG~GGSSSSGT", // 19
+            "TWWWWWWWWWGGGGGGGGTHGGGGGGGT", // 6 (Moss Hollow bridge at x=19)
+            "TWWWWWWWWWPPGGGGGGTHGGGGGGGT", // 7  (Moss Hollow bridge at x=19)
+            "TWWWWWWWWWGGGGGGGGGHGGGGGGGT", // 8  (East Bridge North at x=19)
+            "TWWWWWWWWWPPGGGGGGGHGGGGGGGT", // 9  (East Bridge North at x=19)
+            "TGGGPPPGGGTTGGGGGGG~GGGGPPGT", // 10
+            "TTTTPPPTTTTTTTTTTTT~TTTTPPGT", // 11 (Sun-Bridge North Pier at x=4..6)
+            "~~~~BB~~~~~~~~~~~~~~GGGGPPGT", // 12 (River chasm + Sun-Bridge at x=4..5)
+            "~~~~BB~~~~~GGGGGGGGTGGGGGGGT", // 13 (Sun-Bridge at x=4..5; Mirror Glade north grass)
+            "TTTTBBTTTTTGGGGGGGG~GGGGGGGT", // 14 (Sun-Bridge south landing into Dew Lagoon)
+            "TGGGGPPPPGGGGGGSSSSEGGGGGGGT", // 15 (East Bridge South at x=19)
+            "TGGGGGGGGGGGGGGSSSSEPPGGGGGT", // 16 (East Bridge South at x=19)
+            "TGGGGGGGGGGGTTAAAAA~GGGGGGGT", // 17 (Aqueduct channel)
+            "TGGGGGGGGGGGPPAAAAA~GGGGGGGT", // 18
+            "TGGGGGGGGGGGGGGGGGG~GGSSSSGT", // 19 (Heartwood Shrine stone)
             "TGGGGGGGGGGGGGGGGGG~GGSSSSGT", // 20
-            "TTTTTTTTTTTTTTTTTTTTTTTTTTTT"  // 21
+            "TGGGGGGGGGGGGGPPGGG~GGSSSSGT", // 21
+            "TGGGGGGGGGGGGGGGGGG~GGSSSSGT", // 22
+            "TTTTTTTTTTTTTTTTTTTTTTTTTTTT"  // 23
         )
+
+        require(rows.size == MAP_HEIGHT) {
+            "Terrain has ${rows.size} rows, expected $MAP_HEIGHT"
+        }
+        rows.forEachIndexed { y, row ->
+            require(row.length == MAP_WIDTH) {
+                "Terrain row $y has ${row.length} columns, expected $MAP_WIDTH"
+            }
+        }
         return Array(MAP_HEIGHT) { y ->
             val row = rows[y]
             Array(MAP_WIDTH) { x ->
@@ -1125,6 +1153,7 @@ object RpgWorldEngine {
                     'E' -> WorldTile.EAST_BRIDGE_SITE
                     'A' -> WorldTile.AQUEDUCT_CHANNEL
                     'S' -> WorldTile.SHRINE_STONE
+                    'H' -> WorldTile.MOSS_BRIDGE_SITE
                     else -> WorldTile.GRASS
                 }
             }

@@ -123,7 +123,7 @@ data class PendingPuzzleCompletionEntity(
     val levelPlayed: Int,
     val starsEarned: Int,
     val rawScore: Int,
-    val heroXpGain: Int,
+    val heroXpGain: Int?,
     val skillXpGain: Int,
     val moonstonesGain: Int,
     val nectarGain: Int,

@@ -70,9 +70,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.rpg.FacingDirection
+import com.example.ui.components.Camera3D
 import com.example.ui.components.LocalAccessibilityUi
-import com.example.ui.components.drawWorldCreatureSprite
-import com.example.ui.components.drawWorldHeroSprite
+import com.example.ui.components.draw3DBattleArenaBackdrop
+import com.example.ui.components.draw3DCreatureModel
+import com.example.ui.components.draw3DHeroModel
 import com.example.ui.components.speakOnTouch
 import com.example.ui.theme.DewTealAccent
 import com.example.ui.theme.FernEmeraldAccent
@@ -468,6 +470,7 @@ private fun CutsceneStageArtwork(
     heroId: String,
     phase: Float
 ) {
+    val calmMode = LocalAccessibilityUi.current.calmMode
     Surface(
         shape = RoundedCornerShape(26.dp),
         border = BorderStroke(1.5.dp, FireflyGoldAccent.copy(alpha = 0.45f)),
@@ -505,45 +508,42 @@ private fun CutsceneStageArtwork(
 
                 1 -> {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        drawRect(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF141126), Color(0xFF1F223A), Color(0xFF122C21))
-                            )
+                        val cam = Camera3D(
+                            targetX = 0f,
+                            targetY = -0.15f,
+                            targetZ = 0.55f,
+                            distance = 6.8f,
+                            pitchRad = 0.44f,
+                            yawRad = 0.08f,
+                            viewportW = size.width,
+                            viewportH = size.height,
+                            fovScale = 1.32f
                         )
-                        // Creeping Shadowroot silhouette & mist
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                listOf(OrchidCoralAccent.copy(alpha = 0.25f), Color.Transparent),
-                                center = Offset(w * 0.70f, h * 0.48f),
-                                radius = w * 0.35f
-                            ),
-                            radius = w * 0.35f,
-                            center = Offset(w * 0.70f, h * 0.48f)
+                        draw3DBattleArenaBackdrop(cam = cam, idlePhase = phase, calmMode = calmMode)
+                        draw3DHeroModel(
+                            cam = cam,
+                            heroId = heroId,
+                            worldX = -1.35f,
+                            worldY = 0.35f,
+                            baseZ = 0f,
+                            yawRad = 1.15f,
+                            walkCycle = phase,
+                            isMoving = false,
+                            shieldActive = true,
+                            scale = 1.08f
                         )
-                        drawOval(
-                            color = Color(0xFF1B3A2A),
-                            topLeft = Offset(w * 0.05f, h * 0.62f),
-                            size = Size(w * 0.90f, h * 0.42f)
-                        )
-                        drawWorldCreatureSprite(
+                        draw3DCreatureModel(
+                            cam = cam,
                             id = "shadowroot",
-                            center = Offset(w * 0.70f, h * 0.52f),
-                            spriteSize = h * 0.56f,
+                            worldX = 1.30f,
+                            worldY = -0.15f,
+                            baseZ = 0f,
+                            yawRad = -1.05f,
                             isWildEnemy = true,
                             isBeautiful = false,
                             walkPhase = phase * 1.3f,
-                            alertActive = true
-                        )
-                        drawWorldHeroSprite(
-                            heroId = heroId,
-                            center = Offset(w * 0.26f, h * 0.62f),
-                            spriteSize = h * 0.44f,
-                            facing = FacingDirection.RIGHT,
-                            walkCycle = phase,
-                            isMoving = false,
-                            shieldActive = true
+                            alertActive = true,
+                            scale = 1.15f
                         )
                     }
                 }
@@ -585,52 +585,52 @@ private fun CutsceneStageArtwork(
 
                 else -> {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        drawRect(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF133C29), Color(0xFF1F5A3B), Color(0xFF286E46))
-                            )
+                        val cam = Camera3D(
+                            targetX = 0f,
+                            targetY = -0.15f,
+                            targetZ = 0.50f,
+                            distance = 6.9f,
+                            pitchRad = 0.46f,
+                            yawRad = -0.06f,
+                            viewportW = size.width,
+                            viewportH = size.height,
+                            fovScale = 1.32f
                         )
-                        // Training lantern glow on center
-                        val pulse = 0.7f + 0.3f * sin(phase * 2f)
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                listOf(FireflyGoldAccent.copy(alpha = 0.45f * pulse), Color.Transparent),
-                                center = Offset(w * 0.50f, h * 0.46f),
-                                radius = w * 0.25f
-                            ),
-                            radius = w * 0.25f,
-                            center = Offset(w * 0.50f, h * 0.46f)
-                        )
-                        drawOval(
-                            color = Color(0xFF337A4B),
-                            topLeft = Offset(w * 0.08f, h * 0.62f),
-                            size = Size(w * 0.84f, h * 0.38f)
-                        )
-                        drawWorldHeroSprite(
+                        draw3DBattleArenaBackdrop(cam = cam, idlePhase = phase, calmMode = calmMode)
+                        draw3DHeroModel(
+                            cam = cam,
                             heroId = heroId,
-                            center = Offset(w * 0.28f, h * 0.60f),
-                            spriteSize = h * 0.44f,
-                            facing = FacingDirection.RIGHT,
+                            worldX = -1.45f,
+                            worldY = 0.30f,
+                            baseZ = 0f,
+                            yawRad = 1.15f,
                             walkCycle = phase * 2.2f,
-                            isMoving = true
+                            isMoving = true,
+                            scale = 1.08f
                         )
-                        drawWorldCreatureSprite(
+                        draw3DCreatureModel(
+                            cam = cam,
                             id = "lumafern",
-                            center = Offset(w * 0.48f, h * 0.56f),
-                            spriteSize = h * 0.36f,
+                            worldX = -0.25f,
+                            worldY = -0.15f,
+                            baseZ = 0f,
+                            yawRad = 0.85f,
                             isWildEnemy = false,
                             isBeautiful = false,
-                            walkPhase = phase
+                            walkPhase = phase,
+                            scale = 0.95f
                         )
-                        drawWorldCreatureSprite(
+                        draw3DCreatureModel(
+                            cam = cam,
                             id = "mossback_sproutling",
-                            center = Offset(w * 0.74f, h * 0.60f),
-                            spriteSize = h * 0.42f,
+                            worldX = 1.40f,
+                            worldY = 0.20f,
+                            baseZ = 0f,
+                            yawRad = -1.10f,
                             isWildEnemy = true,
                             isBeautiful = false,
-                            walkPhase = phase * 1.5f
+                            walkPhase = phase * 1.5f,
+                            scale = 1.08f
                         )
                     }
                 }

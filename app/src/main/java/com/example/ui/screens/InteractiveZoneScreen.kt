@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +28,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,18 +50,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,22 +61,22 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.rpg.InteractiveZoneEngine
 import com.example.rpg.InteractiveZoneState
-import com.example.rpg.WorkstationVisual
 import com.example.rpg.ZoneKind
-import com.example.rpg.ZoneTile
-import com.example.rpg.ZoneWorkstation
+import com.example.ui.components.Camera3D
 import com.example.ui.components.LocalAccessibilityUi
+import com.example.ui.components.Renderable3D
+import com.example.ui.components.Vec3
 import com.example.ui.components.VirtualAnalogStick
-import com.example.ui.components.drawWorldCreatureSprite
-import com.example.ui.components.drawWorldHeroSprite
+import com.example.ui.components.addWorkstation3D
+import com.example.ui.components.draw3DCreatureModel
+import com.example.ui.components.draw3DGroundRing
+import com.example.ui.components.draw3DHeroModel
+import com.example.ui.components.drawZoneTileGround3D
+import com.example.ui.components.facingToYawRad
 import com.example.ui.components.speakOnTouch
-import com.example.ui.theme.DewTealAccent
 import com.example.ui.theme.FernEmeraldAccent
 import com.example.ui.theme.FireflyGoldAccent
-import com.example.ui.theme.StarlightVioletAccent
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -106,9 +99,30 @@ fun InteractiveZoneScreen(
     var joyY by remember { mutableFloatStateOf(0f) }
     var canvasSize by remember { mutableStateOf(IntSize(800, 600)) }
     var animTime by remember { mutableFloatStateOf(0f) }
+    var yawStep by remember { mutableIntStateOf(0) }
 
-    val density = LocalDensity.current
-    val baseTilePx = with(density) { 46.dp.toPx() }
+    val targetYawRad = 0.34f + yawStep * (PI.toFloat() * 0.25f)
+    val animatedYawRad by animateFloatAsState(
+        targetValue = targetYawRad,
+        animationSpec = tween(durationMillis = if (a11y.calmMode) 0 else 420),
+        label = "zone_cam_yaw"
+    )
+
+    val viewW = canvasSize.width.toFloat().coerceAtLeast(1f)
+    val viewH = canvasSize.height.toFloat().coerceAtLeast(1f)
+    val camera = remember(zoneState.heroX, zoneState.heroY, animatedYawRad, viewW, viewH) {
+        Camera3D(
+            targetX = zoneState.heroX,
+            targetY = zoneState.heroY,
+            targetZ = 0.22f,
+            distance = 10.2f,
+            pitchRad = 0.85f,
+            yawRad = animatedYawRad,
+            viewportW = viewW,
+            viewportH = viewH,
+            fovScale = 1.18f
+        )
+    }
 
     val animatedBridgeFill by animateFloatAsState(
         targetValue = zoneState.bridgeFillProgress.coerceIn(0f, 1f),
@@ -134,14 +148,15 @@ fun InteractiveZoneScreen(
         zoneState.workstations.firstOrNull { it.id !in zoneState.completedStationIds }
     }
 
-    LaunchedEffect(zoneState.zoneId, zoneState.zoneCleared) {
+    LaunchedEffect(zoneState.zoneId, zoneState.zoneCleared, animatedYawRad) {
         var lastNs = 0L
         while (true) {
             withFrameNanos { nowNs ->
                 if (lastNs != 0L) {
                     val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.06f)
                     if (!a11y.calmMode) animTime += dt
-                    onStepFrame(joyX, joyY, dt)
+                    val (wx, wy) = camera.screenStickToWorldMove(joyX, joyY)
+                    onStepFrame(wx, wy, dt)
                 }
                 lastNs = nowNs
             }
@@ -254,7 +269,7 @@ fun InteractiveZoneScreen(
             }
         }
 
-        // Playable 2D World Canvas
+        // Playable 3D World Canvas
         Box(
             modifier = Modifier
                 .widthIn(max = 760.dp)
@@ -262,112 +277,144 @@ fun InteractiveZoneScreen(
                 .weight(1f)
                 .clip(RoundedCornerShape(24.dp))
         ) {
-            val viewW = canvasSize.width.toFloat().coerceAtLeast(1f)
-            val viewH = canvasSize.height.toFloat().coerceAtLeast(1f)
-            val worldTotalW = InteractiveZoneEngine.ZONE_WIDTH * baseTilePx
-            val worldTotalH = InteractiveZoneEngine.ZONE_HEIGHT * baseTilePx
-            val camX = if (worldTotalW <= viewW) {
-                -(viewW - worldTotalW) * 0.5f
-            } else {
-                (zoneState.heroX * baseTilePx - viewW * 0.5f).coerceIn(0f, worldTotalW - viewW)
-            }
-            val camY = if (worldTotalH <= viewH) {
-                -(viewH - worldTotalH) * 0.5f
-            } else {
-                (zoneState.heroY * baseTilePx - viewH * 0.5f).coerceIn(0f, worldTotalH - viewH)
-            }
-
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { canvasSize = it }
-                    .pointerInput(camX, camY, baseTilePx) {
+                    .pointerInput(camera) {
                         detectTapGestures { tapOffset ->
-                            val worldX = (tapOffset.x + camX) / baseTilePx
-                            val worldY = (tapOffset.y + camY) / baseTilePx
-                            onSetTapTarget(worldX, worldY)
+                            camera.screenToGroundPlane(tapOffset.x, tapOffset.y, 0f)?.let { (wx, wy) ->
+                                onSetTapTarget(wx, wy)
+                            }
                         }
                     }
                     .testTag("zone_canvas")
             ) {
-                drawRect(color = Color(0xFF0E261A))
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFF0A1D15), Color(0xFF102A1E), Color(0xFF0E2318))
+                    )
+                )
 
+                val elevated = ArrayList<Renderable3D>(64)
+                val visibleTiles = ArrayList<Triple<Float, Int, Int>>(
+                    InteractiveZoneEngine.ZONE_WIDTH * InteractiveZoneEngine.ZONE_HEIGHT
+                )
                 for (ty in 0 until InteractiveZoneEngine.ZONE_HEIGHT) {
                     for (tx in 0 until InteractiveZoneEngine.ZONE_WIDTH) {
-                        val left = tx * baseTilePx - camX
-                        val top = ty * baseTilePx - camY
-                        if (left + baseTilePx < 0 || left > size.width || top + baseTilePx < 0 || top > size.height) {
-                            continue
+                        val pos = Vec3(tx + 0.5f, ty + 0.5f, 0f)
+                        if (camera.isInView(pos, marginPx = 180f)) {
+                            visibleTiles += Triple(camera.depthOf(pos), tx, ty)
                         }
-                        val tile = InteractiveZoneEngine.tileAt(zoneState, tx, ty)
-                        drawZoneTile(
-                            tile = tile,
-                            tx = tx,
-                            ty = ty,
-                            left = left,
-                            top = top,
-                            tilePx = baseTilePx,
-                            animTime = animTime,
-                            bridgeFill = animatedBridgeFill,
-                            waterFill = animatedWaterFill
-                        )
                     }
                 }
-
-                // Tap target ring
-                zoneState.tapTarget?.let { (tx, ty) ->
-                    val screenPos = Offset(tx * baseTilePx - camX, ty * baseTilePx - camY)
-                    drawCircle(
-                        color = FireflyGoldAccent.copy(alpha = 0.7f),
-                        radius = baseTilePx * 0.24f,
-                        center = screenPos,
-                        style = Stroke(width = 3f)
-                    )
-                }
-
-                // Workstations
-                zoneState.workstations.forEach { ws ->
-                    val done = ws.id in zoneState.completedStationIds
-                    val isNear = nearestStation?.id == ws.id
-                    val center = Offset(ws.x * baseTilePx - camX, ws.y * baseTilePx - camY)
-                    drawWorkstationSprite(
-                        ws = ws,
-                        center = center,
-                        tilePx = baseTilePx,
+                visibleTiles.sortByDescending { it.first }
+                visibleTiles.forEach { (_, tx, ty) ->
+                    val tile = InteractiveZoneEngine.tileAt(zoneState, tx, ty)
+                    drawZoneTileGround3D(
+                        cam = camera,
+                        tile = tile,
+                        tx = tx,
+                        ty = ty,
                         animTime = animTime,
-                        completed = done,
-                        highlighted = isNear
+                        bridgeFill = animatedBridgeFill,
+                        waterFill = animatedWaterFill,
+                        elevated = elevated
                     )
                 }
 
-                // Companion creature
-                val compCenter = Offset(
-                    zoneState.companionX * baseTilePx - camX,
-                    zoneState.companionY * baseTilePx - camY
-                )
-                drawWorldCreatureSprite(
-                    id = zoneState.companionCreatureId,
-                    center = compCenter,
-                    spriteSize = baseTilePx * 0.9f,
-                    isWildEnemy = zoneState.kind == ZoneKind.COMMUNITY_MISSION,
-                    isBeautiful = false,
-                    walkPhase = animTime * 2.2f,
-                    harmonized = zoneState.zoneCleared
-                )
+                // 3D Tap target ring
+                zoneState.tapTarget?.let { (tx, ty) ->
+                    val pulse = if (a11y.calmMode) 0.9f else 0.75f + 0.25f * sin(animTime * 6f)
+                    draw3DGroundRing(
+                        cam = camera,
+                        centerX = tx,
+                        centerY = ty,
+                        ringZ = 0.04f,
+                        radius = 0.30f * pulse,
+                        color = FireflyGoldAccent,
+                        strokeWidth = 3f,
+                        fillAlpha = 0.20f
+                    )
+                }
 
-                // Hero sprite
-                val heroCenter = Offset(
-                    zoneState.heroX * baseTilePx - camX,
-                    zoneState.heroY * baseTilePx - camY
-                )
-                drawWorldHeroSprite(
-                    heroId = heroId,
-                    center = heroCenter,
-                    spriteSize = baseTilePx * 0.94f,
-                    facing = zoneState.heroFacing,
-                    walkCycle = zoneState.walkCycle,
-                    isMoving = zoneState.isMoving
-                )
+                // 3D Workstations
+                zoneState.workstations.forEach { ws ->
+                    addWorkstation3D(
+                        cam = camera,
+                        ws = ws,
+                        animTime = animTime,
+                        completed = ws.id in zoneState.completedStationIds,
+                        highlighted = nearestStation?.id == ws.id,
+                        elevated = elevated
+                    )
+                }
+
+                // 3D Companion / Guardian Creature
+                elevated += Renderable3D(camera.depthOf(Vec3(zoneState.companionX, zoneState.companionY, 0.28f))) {
+                    draw3DCreatureModel(
+                        cam = camera,
+                        id = zoneState.companionCreatureId,
+                        worldX = zoneState.companionX,
+                        worldY = zoneState.companionY,
+                        baseZ = 0f,
+                        yawRad = if (zoneState.kind == ZoneKind.COMMUNITY_MISSION) -0.45f else 0.3f,
+                        isWildEnemy = zoneState.kind == ZoneKind.COMMUNITY_MISSION,
+                        isBeautiful = false,
+                        walkPhase = animTime * 2.2f,
+                        harmonized = zoneState.zoneCleared,
+                        scale = 0.98f
+                    )
+                }
+
+                // 3D Hero
+                elevated += Renderable3D(camera.depthOf(Vec3(zoneState.heroX, zoneState.heroY, 0.28f))) {
+                    draw3DHeroModel(
+                        cam = camera,
+                        heroId = heroId,
+                        worldX = zoneState.heroX,
+                        worldY = zoneState.heroY,
+                        baseZ = 0f,
+                        yawRad = facingToYawRad(zoneState.heroFacing),
+                        walkCycle = zoneState.walkCycle,
+                        isMoving = zoneState.isMoving
+                    )
+                }
+
+                elevated.sortedByDescending { it.depth }.forEach { it.draw(this) }
+            }
+
+            // 3D Orbit Camera toggle
+            Surface(
+                onClick = { yawStep = (yawStep + 1) % 8 },
+                shape = RoundedCornerShape(50),
+                color = Color(0xCC0D1E16),
+                border = BorderStroke(1.dp, FireflyGoldAccent.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .minimumInteractiveComponentSize()
+                    .speakOnTouch("Rotate 3D camera view")
+                    .testTag("zone_rotate_camera_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RotateRight,
+                        contentDescription = "Rotate 3D camera",
+                        tint = FireflyGoldAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Rotate 3D",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFFFF1C2),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             // Toast notification strip at top of canvas
@@ -614,299 +661,5 @@ fun InteractiveZoneScreen(
                 }
             }
         }
-    }
-}
-
-private fun DrawScope.drawZoneTile(
-    tile: ZoneTile,
-    tx: Int,
-    ty: Int,
-    left: Float,
-    top: Float,
-    tilePx: Float,
-    animTime: Float,
-    bridgeFill: Float,
-    waterFill: Float
-) {
-    val tileSize = Size(tilePx + 1f, tilePx + 1f)
-    when (tile) {
-        ZoneTile.GRASS -> {
-            val checker = (tx + ty) % 2 == 0
-            drawRect(
-                color = if (checker) Color(0xFF285C3A) else Color(0xFF235233),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            if ((tx * 5 + ty * 9) % 4 == 0) {
-                drawCircle(
-                    color = Color(0xFF428B59),
-                    radius = tilePx * 0.08f,
-                    center = Offset(left + tilePx * 0.35f, top + tilePx * 0.62f)
-                )
-            }
-        }
-
-        ZoneTile.PATH -> {
-            drawRect(
-                color = Color(0xFF6B5B3E),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            drawCircle(
-                color = Color(0xFF83704E),
-                radius = tilePx * 0.09f,
-                center = Offset(left + tilePx * 0.35f, top + tilePx * 0.45f)
-            )
-        }
-
-        ZoneTile.WOOD_DECK -> {
-            drawRect(
-                color = Color(0xFF225C4F),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            // Floating hydro-pad / timber deck with brass studs
-            drawRoundRect(
-                color = Color(0xFF7B502B),
-                topLeft = Offset(left + tilePx * 0.06f, top + tilePx * 0.06f),
-                size = Size(tilePx * 0.88f, tilePx * 0.88f),
-                cornerRadius = CornerRadius(8f, 8f)
-            )
-            drawLine(
-                color = Color(0xFF9F6D3D),
-                start = Offset(left + tilePx * 0.12f, top + tilePx * 0.5f),
-                end = Offset(left + tilePx * 0.88f, top + tilePx * 0.5f),
-                strokeWidth = 2f
-            )
-            drawCircle(FireflyGoldAccent.copy(alpha = 0.7f), tilePx * 0.05f, Offset(left + tilePx * 0.16f, top + tilePx * 0.16f))
-            drawCircle(FireflyGoldAccent.copy(alpha = 0.7f), tilePx * 0.05f, Offset(left + tilePx * 0.84f, top + tilePx * 0.16f))
-        }
-
-        ZoneTile.BRIDGE_PLANK -> {
-            drawRect(
-                color = Color(0xFF195F73),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            if (bridgeFill <= 0.05f) {
-                drawRoundRect(
-                    color = FireflyGoldAccent.copy(alpha = 0.75f),
-                    topLeft = Offset(left + tilePx * 0.12f, top + tilePx * 0.12f),
-                    size = Size(tilePx * 0.76f, tilePx * 0.76f),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(
-                        width = 2.2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                    )
-                )
-            } else {
-                for (i in 0 until 4) {
-                    val plankAlpha = ((bridgeFill * 4f) - i).coerceIn(0f, 1f)
-                    if (plankAlpha > 0.02f) {
-                        val py = top + i * (tilePx * 0.25f) + tilePx * 0.03f
-                        drawRoundRect(
-                            color = Color(0xFF8C5B32).copy(alpha = plankAlpha),
-                            topLeft = Offset(left + tilePx * 0.08f, py),
-                            size = Size(tilePx * 0.84f, (tilePx * 0.19f * plankAlpha).coerceAtLeast(2f)),
-                            cornerRadius = CornerRadius(4f, 4f)
-                        )
-                    }
-                }
-                if (bridgeFill > 0.75f) {
-                    drawLine(
-                        color = FireflyGoldAccent,
-                        start = Offset(left + tilePx * 0.10f, top),
-                        end = Offset(left + tilePx * 0.10f, top + tilePx),
-                        strokeWidth = 3f
-                    )
-                    drawLine(
-                        color = FireflyGoldAccent,
-                        start = Offset(left + tilePx * 0.90f, top),
-                        end = Offset(left + tilePx * 0.90f, top + tilePx),
-                        strokeWidth = 3f
-                    )
-                }
-            }
-        }
-
-        ZoneTile.WATER -> {
-            drawRect(
-                color = Color(0xFF195F73),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            val ripple = sin(animTime * 2.4f + tx + ty) * tilePx * 0.05f
-            drawLine(
-                color = DewTealAccent.copy(alpha = 0.5f),
-                start = Offset(left + tilePx * 0.18f, top + tilePx * 0.45f + ripple),
-                end = Offset(left + tilePx * 0.82f, top + tilePx * 0.45f + ripple),
-                strokeWidth = 2.5f
-            )
-        }
-
-        ZoneTile.CHANNEL_WATER -> {
-            // Stone sluice bed filling with flowing cyan water as waterFill -> 1f
-            drawRect(
-                color = Color(0xFF394740),
-                topLeft = Offset(left, top),
-                size = tileSize
-            )
-            if (waterFill > 0.04f) {
-                drawRoundRect(
-                    color = Color(0xFF22A0B8).copy(alpha = waterFill),
-                    topLeft = Offset(left + tilePx * 0.10f, top + tilePx * 0.10f),
-                    size = Size(tilePx * 0.80f, tilePx * 0.80f),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-                val surge = sin(animTime * 4f + tx) * tilePx * 0.04f
-                drawLine(
-                    color = Color(0xFFA0FAFF).copy(alpha = waterFill * 0.8f),
-                    start = Offset(left + tilePx * 0.2f, top + tilePx * 0.5f + surge),
-                    end = Offset(left + tilePx * 0.8f, top + tilePx * 0.5f + surge),
-                    strokeWidth = 2.5f
-                )
-            } else {
-                drawRoundRect(
-                    color = Color(0xFF28312C),
-                    topLeft = Offset(left + tilePx * 0.14f, top + tilePx * 0.14f),
-                    size = Size(tilePx * 0.72f, tilePx * 0.72f),
-                    cornerRadius = CornerRadius(6f, 6f)
-                )
-            }
-        }
-
-        ZoneTile.TREE -> {
-            drawRect(Color(0xFF193E28), Offset(left, top), tileSize)
-            val sway = sin(animTime * 1.4f + tx * 0.6f) * 2f
-            drawCircle(
-                color = Color(0xFF134C2C),
-                radius = tilePx * 0.42f,
-                center = Offset(left + tilePx * 0.5f + sway, top + tilePx * 0.45f)
-            )
-            drawCircle(
-                color = Color(0xFF216D41),
-                radius = tilePx * 0.28f,
-                center = Offset(left + tilePx * 0.46f + sway, top + tilePx * 0.36f)
-            )
-        }
-
-        ZoneTile.STONE_WALL -> {
-            drawRect(Color(0xFF3E3B4A), Offset(left, top), tileSize)
-            drawRoundRect(
-                color = Color(0xFF565169),
-                topLeft = Offset(left + tilePx * 0.1f, top + tilePx * 0.1f),
-                size = Size(tilePx * 0.8f, tilePx * 0.8f),
-                cornerRadius = CornerRadius(6f, 6f)
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawWorkstationSprite(
-    ws: ZoneWorkstation,
-    center: Offset,
-    tilePx: Float,
-    animTime: Float,
-    completed: Boolean,
-    highlighted: Boolean
-) {
-    if (highlighted) {
-        drawCircle(
-            color = FireflyGoldAccent.copy(alpha = 0.28f),
-            radius = tilePx * 0.58f,
-            center = center
-        )
-        drawCircle(
-            color = FireflyGoldAccent,
-            radius = tilePx * 0.58f,
-            center = center,
-            style = Stroke(width = 3f)
-        )
-    } else if (!completed) {
-        val pulse = 0.48f + 0.08f * sin(animTime * 3.5f)
-        drawCircle(
-            color = DewTealAccent.copy(alpha = 0.5f),
-            radius = tilePx * pulse,
-            center = center,
-            style = Stroke(width = 2f)
-        )
-    }
-
-    val baseColor = if (completed) FernEmeraldAccent else FireflyGoldAccent
-    drawCircle(
-        color = Color(0x88101C16),
-        radius = tilePx * 0.34f,
-        center = Offset(center.x, center.y + tilePx * 0.08f)
-    )
-
-    when (ws.visual) {
-        WorkstationVisual.VALVE_WHEEL -> {
-            val r = tilePx * 0.28f
-            val spin = if (completed) animTime * 1.5f else 0f
-            drawCircle(
-                color = baseColor,
-                radius = r,
-                center = center,
-                style = Stroke(width = 5f)
-            )
-            for (k in 0 until 4) {
-                val angle = spin + k * (PI.toFloat() / 2f)
-                drawLine(
-                    color = baseColor,
-                    start = center,
-                    end = Offset(center.x + cos(angle) * r, center.y + sin(angle) * r),
-                    strokeWidth = 3.5f,
-                    cap = StrokeCap.Round
-                )
-            }
-            drawCircle(color = DewTealAccent, radius = r * 0.28f, center = center)
-        }
-
-        WorkstationVisual.SOLAR_MIRROR -> {
-            val path = Path().apply {
-                moveTo(center.x, center.y - tilePx * 0.34f)
-                lineTo(center.x + tilePx * 0.28f, center.y + tilePx * 0.14f)
-                lineTo(center.x - tilePx * 0.28f, center.y + tilePx * 0.14f)
-                close()
-            }
-            drawPath(path, color = if (completed) Color(0xFFFFEE96) else Color(0xFF99C2CE))
-            drawPath(path, color = baseColor, style = Stroke(width = 3f))
-        }
-
-        WorkstationVisual.SPIRIT_BRAZIER -> {
-            drawRoundRect(
-                color = Color(0xFF5D4635),
-                topLeft = Offset(center.x - tilePx * 0.24f, center.y),
-                size = Size(tilePx * 0.48f, tilePx * 0.26f),
-                cornerRadius = CornerRadius(4f, 4f)
-            )
-            drawCircle(
-                color = if (completed) FireflyGoldAccent else StarlightVioletAccent,
-                radius = tilePx * if (completed) 0.22f else 0.15f,
-                center = Offset(center.x, center.y - tilePx * 0.10f)
-            )
-        }
-
-        else -> {
-            drawRoundRect(
-                color = baseColor,
-                topLeft = Offset(center.x - tilePx * 0.24f, center.y - tilePx * 0.24f),
-                size = Size(tilePx * 0.48f, tilePx * 0.48f),
-                cornerRadius = CornerRadius(8f, 8f)
-            )
-            drawCircle(
-                color = if (completed) Color.White else DewTealAccent,
-                radius = tilePx * 0.12f,
-                center = center
-            )
-        }
-    }
-
-    if (completed) {
-        drawCircle(
-            color = FernEmeraldAccent,
-            radius = tilePx * 0.14f,
-            center = Offset(center.x + tilePx * 0.24f, center.y - tilePx * 0.24f)
-        )
     }
 }

@@ -422,12 +422,16 @@ class GameRepository(
                 cloudStats?.currentLevel ?: 1,
                 levelPlayed + 1
             )
-
             val nectarReward = ((puzzleType.baseNectarReward + levelPlayed * 2) * difficulty.rewardMultiplier)
                 .roundToInt() + hero.bonusNectarPerPuzzle + relic.bonusNectar
             val moonstoneReward = if (starsEarned == 3 || difficulty == DifficultyTier.ELDER) 2 else 1
             val skillXpReward = difficulty.xpBonus + (starsEarned * 5) + (rawScore/25).coerceAtMost(20) + hero.bonusSkillXp
-//TODO confirm why XP still isn't updating
+
+            val heroReward = previous?.currentLevel?.let {
+                previous.skillXp?.let { currentExp ->
+                    applyHeroExp(it,currentExp,skillXpReward)
+                } }?.second
+
             val progress = LocalPuzzleProgressEntity(
                 userId = userId,
                 puzzleType = puzzleType.id,
@@ -446,7 +450,7 @@ class GameRepository(
                 moonstones = (previous?.moonstones ?: 0) + moonstoneReward,
                 skillXp = (previous?.skillXp ?: 0) + skillXpReward
             )
-//TODO add missing fields and their corresponding values
+// TODO xp still isn't updating
             dao.upsertLocalPuzzleProgress(progress)
             dao.insertPendingCompletion(
                 PendingPuzzleCompletionEntity(
@@ -457,7 +461,11 @@ class GameRepository(
                     levelPlayed = levelPlayed,
                     starsEarned = starsEarned,
                     rawScore = rawScore,
-                    completedAtMillis = now
+                    completedAtMillis = now,
+                    heroXpGain = heroReward,
+                    skillXpGain = (previous?.skillXp ?: 0) + skillXpReward,
+                    moonstonesGain = (previous?.moonstones ?: 0) + moonstoneReward,
+                    nectarGain = (previous?.nectar ?: 0) + nectarReward
                 )
             )
             progress to priorBestScore
@@ -478,7 +486,6 @@ class GameRepository(
             newBestScore = rawScore > updated.second
         )
     }
-
 
     private fun enqueuePuzzleCompletionSync(userId: String) {
         PuzzleCompletionSyncWorker.enqueue(context, userId)

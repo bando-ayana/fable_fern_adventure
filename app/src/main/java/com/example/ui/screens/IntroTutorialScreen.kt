@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -51,12 +52,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,14 +70,19 @@ import com.example.rpg.InteractableKind
 import com.example.rpg.IntroStage
 import com.example.rpg.IntroTutorialEngine
 import com.example.rpg.WorldActionType
-import com.example.stateHolder.IntroTutorialState
+import com.example.ui.components.Camera3D
 import com.example.ui.components.LocalAccessibilityUi
+import com.example.ui.components.Renderable3D
+import com.example.ui.components.Vec3
 import com.example.ui.components.VirtualAnalogStick
-import com.example.ui.components.drawInteractableObject
-import com.example.ui.components.drawWorldCreatureSprite
-import com.example.ui.components.drawWorldHeroSprite
-import com.example.ui.components.drawWorldTile
+import com.example.ui.components.addInteractable3D
+import com.example.ui.components.draw3DCreatureModel
+import com.example.ui.components.draw3DGroundRing
+import com.example.ui.components.draw3DHeroModel
+import com.example.ui.components.drawOverworldTileGround3D
+import com.example.ui.components.facingToYawRad
 import com.example.ui.components.speakOnTouch
+import com.example.stateHolder.IntroTutorialState
 import com.example.ui.theme.FernEmeraldAccent
 import com.example.ui.theme.FireflyGoldAccent
 import com.example.ui.theme.OrchidCoralAccent
@@ -115,18 +119,32 @@ fun IntroTutorialScreen(
     var canvasSize by remember { mutableStateOf(IntSize(800, 600)) }
     var animTime by remember { mutableFloatStateOf(0f) }
 
-    val density = LocalDensity.current
-    val tilePx = remember(density) { with(density) { 54.dp.toPx() } }
+    val viewW = canvasSize.width.toFloat().coerceAtLeast(1f)
+    val viewH = canvasSize.height.toFloat().coerceAtLeast(1f)
+    val camera = remember(worldState.heroX, worldState.heroY, viewW, viewH) {
+        Camera3D(
+            targetX = worldState.heroX,
+            targetY = worldState.heroY,
+            targetZ = 0.22f,
+            distance = 9.8f,
+            pitchRad = 0.84f,
+            yawRad = 0.30f,
+            viewportW = viewW,
+            viewportH = viewH,
+            fovScale = 1.18f
+        )
+    }
 
-    LaunchedEffect(hasActiveBattle) {
+    LaunchedEffect(hasActiveBattle, calmMode) {
         if (hasActiveBattle) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    animTime = (animTime + dt) % 1000f
-                    onStepFrame(joyX, joyY, dt)
+                    if (!calmMode) animTime = (animTime + dt) % 1000f
+                    val (wx, wy) = camera.screenStickToWorldMove(joyX, joyY)
+                    onStepFrame(wx, wy, dt)
                 }
                 lastNanos = frameNanos
             }
@@ -141,21 +159,6 @@ fun IntroTutorialScreen(
         introState.sproutlingDefeated
     ) {
         IntroTutorialEngine.findNearestTarget(introState)
-    }
-
-    val worldPixelW = IntroTutorialEngine.MAP_WIDTH * tilePx
-    val worldPixelH = IntroTutorialEngine.MAP_HEIGHT * tilePx
-    val viewW = canvasSize.width.toFloat().coerceAtLeast(1f)
-    val viewH = canvasSize.height.toFloat().coerceAtLeast(1f)
-    val camX = if (worldPixelW <= viewW) {
-        (worldPixelW - viewW) / 2f
-    } else {
-        (worldState.heroX * tilePx - viewW / 2f).coerceIn(0f, worldPixelW - viewW)
-    }
-    val camY = if (worldPixelH <= viewH) {
-        (worldPixelH - viewH) / 2f
-    } else {
-        (worldState.heroY * tilePx - viewH / 2f).coerceIn(0f, worldPixelH - viewH)
     }
 
     Column(
@@ -326,7 +329,7 @@ fun IntroTutorialScreen(
             }
         }
 
-        // Playable Training Glade 2D World Viewport
+        // Playable Training Glade 3D World Viewport
         Box(
             modifier = Modifier
                 .widthIn(max = 720.dp)
@@ -340,122 +343,136 @@ fun IntroTutorialScreen(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(camX, camY, tilePx) {
+                    .pointerInput(camera) {
                         detectTapGestures { offset ->
-                            val worldX = (offset.x + camX) / tilePx
-                            val worldY = (offset.y + camY) / tilePx
-                            onSetTapTarget(worldX, worldY)
+                            camera.screenToGroundPlane(offset.x, offset.y, 0f)?.let { (wx, wy) ->
+                                onSetTapTarget(wx, wy)
+                            }
                         }
                     }
             ) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFF0A1D15), Color(0xFF102A1E), Color(0xFF0E2318))
+                    )
+                )
+
+                val elevated = ArrayList<Renderable3D>(64)
+                val visibleTiles = ArrayList<Triple<Float, Int, Int>>(
+                    IntroTutorialEngine.MAP_WIDTH * IntroTutorialEngine.MAP_HEIGHT
+                )
                 for (ty in 0 until IntroTutorialEngine.MAP_HEIGHT) {
                     for (tx in 0 until IntroTutorialEngine.MAP_WIDTH) {
-                        val tile = IntroTutorialEngine.tileAt(tx, ty)
-                        val left = tx * tilePx - camX
-                        val top = ty * tilePx - camY
-                        drawWorldTile(
-                            tile = tile,
-                            tx = tx,
-                            ty = ty,
-                            left = left,
-                            top = top,
-                            tilePx = tilePx,
-                            animTime = animTime,
-                            bridgeBuilt = true,
-                            aqueductRestored = true
-                        )
+                        val pos = Vec3(tx + 0.5f, ty + 0.5f, 0f)
+                        if (camera.isInView(pos, marginPx = 180f)) {
+                            visibleTiles += Triple(camera.depthOf(pos), tx, ty)
+                        }
                     }
                 }
-
-                // Pulsing golden objective beacon guiding the player to the current lesson target
-                IntroTutorialEngine.objectivePosition(introState)?.let { (ox, oy) ->
-                    val sx = ox * tilePx - camX
-                    val sy = oy * tilePx - camY
-                    val pulse = 0.65f + 0.35f * sin(animTime * 4.5f)
-                    drawCircle(
-                        color = FireflyGoldAccent.copy(alpha = 0.22f * pulse),
-                        radius = tilePx * (0.68f + 0.14f * pulse),
-                        center = Offset(sx, sy)
+                visibleTiles.sortByDescending { it.first }
+                visibleTiles.forEach { (_, tx, ty) ->
+                    drawOverworldTileGround3D(
+                        cam = camera,
+                        tile = IntroTutorialEngine.tileAt(tx, ty),
+                        tx = tx,
+                        ty = ty,
+                        animTime = animTime,
+                        bridgeBuilt = true,
+                        eastBridgeBuilt = true,
+                        sunBridgeProgress = 1f,
+                        eastBridgeProgress = 1f,
+                        mossBridgeProgress = 1f,
+                        aqueductRestored = true,
+                        elevated = elevated
                     )
-                    drawCircle(
+                }
+
+                // Pulsing golden 3D objective ring guiding player
+                IntroTutorialEngine.objectivePosition(introState)?.let { (ox, oy) ->
+                    val pulse = if (calmMode) 0.9f else 0.7f + 0.3f * sin(animTime * 4.5f)
+                    draw3DGroundRing(
+                        cam = camera,
+                        centerX = ox,
+                        centerY = oy,
+                        ringZ = 0.04f,
+                        radius = 0.65f + 0.10f * pulse,
                         color = FireflyGoldAccent,
-                        radius = tilePx * (0.62f + 0.10f * pulse),
-                        center = Offset(sx, sy),
-                        style = Stroke(width = 3.5f)
+                        strokeWidth = 3.5f,
+                        fillAlpha = 0.22f * pulse
                     )
                 }
 
                 worldState.tapTarget?.let { (tx, ty) ->
-                    val sx = tx * tilePx - camX
-                    val sy = ty * tilePx - camY
-                    val pulse = 0.7f + 0.3f * sin(animTime * 6f)
-                    drawCircle(
-                        color = FireflyGoldAccent.copy(alpha = 0.25f * pulse),
-                        radius = tilePx * 0.36f,
-                        center = Offset(sx, sy)
-                    )
-                    drawCircle(
+                    val pulse = if (calmMode) 0.9f else 0.7f + 0.3f * sin(animTime * 6f)
+                    draw3DGroundRing(
+                        cam = camera,
+                        centerX = tx,
+                        centerY = ty,
+                        ringZ = 0.04f,
+                        radius = 0.28f * pulse,
                         color = FireflyGoldAccent,
-                        radius = tilePx * 0.24f * pulse,
-                        center = Offset(sx, sy),
-                        style = Stroke(width = 3f)
+                        strokeWidth = 3f,
+                        fillAlpha = 0.20f
                     )
                 }
 
                 worldState.interactables.forEach { obj ->
-                    val sx = obj.x * tilePx - camX
-                    val sy = obj.y * tilePx - camY
-                    drawInteractableObject(
+                    addInteractable3D(
+                        cam = camera,
                         obj = obj,
-                        center = Offset(sx, sy),
-                        tilePx = tilePx,
                         animTime = animTime,
                         isLit = obj.id in worldState.litLanternIds,
                         isHarvested = false,
                         completedMissions = emptySet(),
-                        isTargeted = nearestTarget.interactable?.id == obj.id
+                        isTargeted = nearestTarget.interactable?.id == obj.id,
+                        elevated = elevated
                     )
                 }
 
-                data class DepthSprite(val y: Float, val draw: () -> Unit)
-                val sprites = mutableListOf<DepthSprite>()
-                sprites += DepthSprite(worldState.heroY) {
-                    val hx = worldState.heroX * tilePx - camX
-                    val hy = worldState.heroY * tilePx - camY
-                    drawWorldHeroSprite(
+                elevated += Renderable3D(camera.depthOf(Vec3(worldState.heroX, worldState.heroY, 0.28f))) {
+                    draw3DHeroModel(
+                        cam = camera,
                         heroId = heroId,
-                        center = Offset(hx, hy),
-                        spriteSize = tilePx * 0.92f,
-                        facing = worldState.heroFacing,
+                        worldX = worldState.heroX,
+                        worldY = worldState.heroY,
+                        baseZ = 0f,
+                        yawRad = facingToYawRad(worldState.heroFacing),
                         walkCycle = worldState.walkCycle,
                         isMoving = worldState.isMoving
                     )
                 }
+
                 worldState.creatures.forEach { actor ->
-                    val cx = actor.x * tilePx - camX
-                    val cy = actor.y * tilePx - camY
-                    sprites += DepthSprite(actor.y) {
+                    elevated += Renderable3D(camera.depthOf(Vec3(actor.x, actor.y, 0.28f))) {
                         if (nearestTarget.creature?.id == actor.id) {
-                            drawCircle(
+                            draw3DGroundRing(
+                                cam = camera,
+                                centerX = actor.x,
+                                centerY = actor.y,
+                                ringZ = 0.04f,
+                                radius = 0.56f,
                                 color = if (actor.isWildEnemy) OrchidCoralAccent else FireflyGoldAccent,
-                                radius = tilePx * 0.56f,
-                                center = Offset(cx, cy + tilePx * 0.12f),
-                                style = Stroke(width = 3.5f)
+                                strokeWidth = 3.5f,
+                                fillAlpha = 0.16f
                             )
                         }
-                        drawWorldCreatureSprite(
+                        draw3DCreatureModel(
+                            cam = camera,
                             id = actor.creatureId ?: actor.id,
-                            center = Offset(cx, cy),
-                            spriteSize = tilePx * 0.88f,
+                            worldX = actor.x,
+                            worldY = actor.y,
+                            baseZ = 0f,
+                            yawRad = if (actor.isWildEnemy) -0.4f else 0.3f,
                             isWildEnemy = actor.isWildEnemy,
                             isBeautiful = actor.isBeautiful,
                             walkPhase = actor.walkPhase,
                             alertActive = actor.alertActive,
-                            harmonized = actor.isWildEnemy && introState.sproutlingDefeated
+                            harmonized = actor.isWildEnemy && introState.sproutlingDefeated,
+                            scale = 0.96f
                         )
                     }
                 }
-                sprites.sortedBy { it.y }.forEach { it.draw() }
+                elevated.sortedByDescending { it.depth }.forEach { it.draw(this) }
             }
 
             // Glade Name Badge
@@ -599,7 +616,7 @@ fun IntroTutorialScreen(
                                         )
                                     }
                                 }
-                                else -> Unit
+                                WorldActionType.NONE -> Unit
                             }
                         },
                         colors = if (isBattle) {
